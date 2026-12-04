@@ -47,6 +47,18 @@ function pickString(...values: unknown[]): string | undefined {
   }
 }
 
+function normalizeEntityName(value: unknown): string {
+  return typeof value === 'string'
+    ? value.toLowerCase().replace(/[\s\-–—:：()（）\[\]【】《》]/g, '')
+    : ''
+}
+
+function matchesSingerName(keyword: string, singerName: unknown): boolean {
+  const query = normalizeEntityName(keyword)
+  const name = normalizeEntityName(singerName)
+  return Boolean(name && (name === query || (name.length >= 2 && query.includes(name))))
+}
+
 function getSongArtists(song: any): string[] {
   const values = [song?.singer, song?.singers, song?.singerName]
   const artists: string[] = []
@@ -349,7 +361,7 @@ const API = {
       signal: AbortSignal.timeout(QQ_SEARCH_TIMEOUT),
     })
   },
-  smartboxSingers: async (keyword: string) => {
+  smartboxSuggestions: async (keyword: string) => {
     const query = new URLSearchParams({
       key: keyword,
       format: 'json',
@@ -364,8 +376,12 @@ const API = {
       },
       signal: AbortSignal.timeout(QQ_SEARCH_TIMEOUT),
     })
-    const items = data?.data?.singer?.itemlist
-    return Array.isArray(items) ? items : []
+    const singers = data?.data?.singer?.itemlist
+    const songs = data?.data?.song?.itemlist
+    return {
+      singers: Array.isArray(singers) ? singers : [],
+      songs: Array.isArray(songs) ? songs : [],
+    }
   },
   singerSongs: async (singermid: string, limit: number = 50) => {
     const query = new URLSearchParams({
@@ -449,6 +465,7 @@ function convertSearchTracks(tracks: any[]): Song[] {
 async function searchQqSongs(keyword: string): Promise<Song[]> {
   let primaryFinished = false
   let primaryError: unknown
+  let suggestions: Awaited<ReturnType<typeof API.smartboxSuggestions>> | undefined
 
   try {
     const data = await API.musicu(keyword, 1, QQ_SEARCH_PAGE_SIZE)
@@ -461,13 +478,24 @@ async function searchQqSongs(keyword: string): Promise<Song[]> {
   }
 
   try {
-    const singers = await API.smartboxSingers(keyword)
-    const singermid = pickString(singers[0]?.mid)
+    suggestions = await API.smartboxSuggestions(keyword)
+    const matchedSinger = suggestions.singers.find((singer) => matchesSingerName(keyword, singer?.name))
+    const singermid = pickString(matchedSinger?.mid)
     if (singermid) {
       const songs = convertSearchTracks(await API.singerSongs(singermid, QQ_SEARCH_PAGE_SIZE))
       if (songs.length) return songs
     }
   } catch {}
+
+  if (suggestions && (suggestions.singers.length || suggestions.songs.length)) {
+    try {
+      const data = await API.musicu(`${keyword}？`, 1, QQ_SEARCH_PAGE_SIZE)
+      const songs = convertSearchTracks(getMusicuSearchTracks(data))
+      if (songs.length) return songs
+    } catch (error) {
+      primaryError = error
+    }
+  }
 
   if (primaryFinished) return []
 
