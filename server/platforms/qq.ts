@@ -349,6 +349,51 @@ const API = {
       signal: AbortSignal.timeout(QQ_SEARCH_TIMEOUT),
     })
   },
+  smartboxSingers: async (keyword: string) => {
+    const query = new URLSearchParams({
+      key: keyword,
+      format: 'json',
+      g_tk: '5381',
+      inCharset: 'utf-8',
+      outCharset: 'utf-8',
+    })
+    const data: any = await fetchJson(`https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?${query.toString()}`, {
+      headers: {
+        Referer: 'https://y.qq.com/',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      },
+      signal: AbortSignal.timeout(QQ_SEARCH_TIMEOUT),
+    })
+    const items = data?.data?.singer?.itemlist
+    return Array.isArray(items) ? items : []
+  },
+  singerSongs: async (singermid: string, limit: number = 50) => {
+    const query = new URLSearchParams({
+      format: 'json',
+      data: JSON.stringify({
+        comm: { ct: 24, cv: 0 },
+        singer: {
+          method: 'get_singer_detail_info',
+          param: {
+            sort: 5,
+            singermid,
+            sin: 0,
+            num: boundedInteger(limit, 50, 1, 50),
+          },
+          module: 'music.web_singer_info_svr',
+        },
+      }),
+    })
+    const data: any = await fetchJson(`https://u.y.qq.com/cgi-bin/musicu.fcg?${query.toString()}`, {
+      headers: {
+        Referer: 'https://y.qq.com/',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      },
+      signal: AbortSignal.timeout(QQ_SEARCH_TIMEOUT),
+    })
+    const songs = data?.singer?.data?.songlist
+    return Array.isArray(songs) ? songs : []
+  },
   imageUrl: (mid?: string, type: string = '002') => (mid ? `https://y.qq.com/music/photo_new/T${type}R300x300M000${mid}.jpg?max_age=2592000` : ''),
 }
 
@@ -415,6 +460,17 @@ async function searchQqSongs(keyword: string): Promise<Song[]> {
     primaryError = error
   }
 
+  try {
+    const singers = await API.smartboxSingers(keyword)
+    const singermid = pickString(singers[0]?.mid)
+    if (singermid) {
+      const songs = convertSearchTracks(await API.singerSongs(singermid, QQ_SEARCH_PAGE_SIZE))
+      if (songs.length) return songs
+    }
+  } catch {}
+
+  if (primaryFinished) return []
+
   let fallbackError: unknown
   try {
     const data = await API.legacySearch(keyword, 1, QQ_SEARCH_PAGE_SIZE)
@@ -422,8 +478,6 @@ async function searchQqSongs(keyword: string): Promise<Song[]> {
   } catch (error) {
     fallbackError = error
   }
-
-  if (primaryFinished) return []
 
   const primaryMessage = primaryError instanceof Error ? primaryError.message : String(primaryError)
   const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : String(fallbackError)
