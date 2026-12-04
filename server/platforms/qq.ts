@@ -462,6 +462,25 @@ function convertSearchTracks(tracks: any[]): Song[] {
   return songs
 }
 
+function filterRelevantSongs(songs: Song[], keyword: string): Song[] {
+  const query = normalizeEntityName(keyword)
+  const tokens = keyword
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu)
+    ?.map(normalizeEntityName)
+    .filter((token) => token.length >= 2) ?? []
+
+  return songs.filter((song) => {
+    const searchable = normalizeEntityName([
+      song.name,
+      song.title,
+      song.album,
+      ...(song.artists ?? []),
+    ].filter(Boolean).join(''))
+    return Boolean(query && (searchable.includes(query) || tokens.every((token) => searchable.includes(token))))
+  })
+}
+
 async function searchQqSongs(keyword: string): Promise<Song[]> {
   let primaryFinished = false
   let primaryError: unknown
@@ -487,14 +506,12 @@ async function searchQqSongs(keyword: string): Promise<Song[]> {
     }
   } catch {}
 
-  if (suggestions && (suggestions.singers.length || suggestions.songs.length)) {
-    try {
-      const data = await API.musicu(`${keyword}？`, 1, QQ_SEARCH_PAGE_SIZE)
-      const songs = convertSearchTracks(getMusicuSearchTracks(data))
-      if (songs.length) return songs
-    } catch (error) {
-      primaryError = error
-    }
+  try {
+    const data = await API.musicu(`${keyword}？`, 1, QQ_SEARCH_PAGE_SIZE)
+    const songs = filterRelevantSongs(convertSearchTracks(getMusicuSearchTracks(data)), keyword)
+    if (songs.length) return songs
+  } catch (error) {
+    primaryError = error
   }
 
   if (primaryFinished) return []
