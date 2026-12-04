@@ -82,7 +82,8 @@ function getMusicuSearchTracks(data: any): any[] {
 
   for (const [name, value] of entries) {
     const response = value as any
-    const songList = response?.data?.body?.song?.list
+    const songPayload = response?.data?.body?.song
+    const songList = Array.isArray(songPayload) ? songPayload : songPayload?.list
     const itemSongs = response?.data?.body?.item_song
     const responseSongs = [
       ...(Array.isArray(songList) ? songList : songList ? [songList] : []),
@@ -174,12 +175,14 @@ const API = {
   lyric: async (mid?: string, id?: string) => {
     const query = new URLSearchParams({
       format: 'json',
+      g_tk: '5381',
       inCharset: 'utf8',
       outCharset: 'utf-8',
+      nobase64: '1',
       ...(mid ? { songmid: mid } : {}),
       ...(id ? { musicid: String(id) } : {}),
     })
-    return fetchJson(`https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?${query.toString()}`, {
+    return fetchJson(`https://i.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?${query.toString()}`, {
       headers: {
         Referer: 'https://y.qq.com/',
         Origin: 'https://y.qq.com',
@@ -211,8 +214,63 @@ const API = {
       }
     })
   },
-  album: async (idOrMid: string) => fetchJson(`https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_detail_cp.fcg`, APIUtils.formRequest({ ...APIUtils.toIdOrMid(idOrMid, 'album'), newsong: 1 })),
-  playlist: async (id: string) => fetchJson(`https://c.y.qq.com/v8/fcg-bin/fcg_v8_playlist_cp.fcg`, APIUtils.formRequest({ id, newsong: 1 })),
+  album: async (idOrMid: string) => {
+    if (isNumber(idOrMid)) {
+      return fetchJson(`https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_detail_cp.fcg`, APIUtils.formRequest({ ...APIUtils.toIdOrMid(idOrMid, 'album'), newsong: 1 }))
+    }
+
+    const query = new URLSearchParams({
+      platform: 'h5page',
+      albummid: idOrMid,
+      g_tk: '938407465',
+      uin: '0',
+      format: 'json',
+      inCharset: 'utf-8',
+      outCharset: 'utf-8',
+      notice: '0',
+      needNewCode: '1',
+      _: '1459961045571',
+    })
+    query.append('platform', 'h5')
+    const response: any = await fetchJson(`https://i.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg?${query.toString()}`)
+    const album = response?.data ?? {}
+    const songs = Array.isArray(album.list) ? album.list : []
+
+    // Normalize the newer API response to the shape consumed by getAlbumById.
+    return {
+      data: {
+        getAlbumInfo: {
+          Falbum_name: album.name,
+          Fother_name: album.subtitle,
+          Fsinger_all: album.singername,
+          Falbum_mid: album.mid || idOrMid,
+        },
+        getAlbumDesc: { Falbum_desc: album.desc || '' },
+        getSongInfo: songs,
+        getSongidsFromAlbumid: songs,
+      },
+    }
+  },
+  playlist: async (id: string) => {
+    const query = new URLSearchParams({
+      type: '1',
+      json: '1',
+      utf8: '1',
+      onlysong: '0',
+      nosign: '1',
+      disstid: id,
+      g_tk: '5381',
+      loginUin: '0',
+      hostUin: '0',
+      format: 'json',
+      inCharset: 'GB2312',
+      outCharset: 'utf-8',
+      notice: '0',
+      platform: 'yqq',
+      needNewCode: '0',
+    })
+    return fetchJson(`https://i.y.qq.com/qzone-music/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?${query.toString()}`)
+  },
   
   musicu: async (keyword: string, pn: number = 1, ps: number = QQ_SEARCH_PAGE_SIZE) => {
     const page = boundedInteger(pn, 1, 1, 100)
@@ -240,14 +298,13 @@ const API = {
           platform: 'yqq.json',
           needNewCode: 0,
         },
-        req_0: {
-          method: 'DoSearchForQQMusicMobile',
+        req: {
+          method: 'DoSearchForQQMusicDesktop',
           module: 'music.search.SearchCgiService',
           param: {
+            grp: 1,
             query: keyword,
-            remoteplace: 'txt.mqq.all',
             search_type: 0,
-            searchid: createSearchId(),
             page_num: page,
             num_per_page: pageSize,
           },
