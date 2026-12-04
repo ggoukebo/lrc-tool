@@ -288,19 +288,26 @@ const API = {
       signal: AbortSignal.timeout(QQ_SEARCH_TIMEOUT),
       body: JSON.stringify({
         comm: {
-          ct: '19',
-          cv: '1859',
+          ct: 19,
+          cv: 1873,
           uin: '0',
+          format: 'json',
+          inCharset: 'utf8',
+          outCharset: 'utf-8',
+          notice: 0,
+          platform: 'yqq.json',
+          needNewCode: 0,
         },
-        req: {
-          method: 'DoSearchForQQMusicDesktop',
+        req_0: {
+          method: 'DoSearchForQQMusicMobile',
           module: 'music.search.SearchCgiService',
           param: {
-            grp: 1,
-            num_per_page: pageSize,
-            page_num: page,
             query: keyword,
+            remoteplace: 'txt.mqq.all',
             search_type: 0,
+            searchid: createSearchId(),
+            page_num: page,
+            num_per_page: pageSize,
           },
         },
       }),
@@ -342,24 +349,6 @@ const API = {
       signal: AbortSignal.timeout(QQ_SEARCH_TIMEOUT),
     })
   },
-  smartboxSearch: async (keyword: string) => {
-    const query = new URLSearchParams({
-      key: keyword,
-      format: 'json',
-      g_tk: '5381',
-      inCharset: 'utf-8',
-      outCharset: 'utf-8',
-    })
-    const data: any = await fetchJson(`https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?${query.toString()}`, {
-      headers: {
-        Referer: 'https://y.qq.com/',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      },
-      signal: AbortSignal.timeout(QQ_SEARCH_TIMEOUT),
-    })
-    const items = data?.data?.song?.itemlist
-    return Array.isArray(items) ? items : []
-  },
   imageUrl: (mid?: string, type: string = '002') => (mid ? `https://y.qq.com/music/photo_new/T${type}R300x300M000${mid}.jpg?max_age=2592000` : ''),
 }
 
@@ -392,8 +381,7 @@ const convertSong = (song: any): Song => {
     alias: subtitle || inferredAlias || undefined,
     title,
     album: albumName,
-    cover: pickString(song?.pic, song?.cover)
-      || API.imageUrl(albumMid)
+    cover: API.imageUrl(albumMid)
       || API.imageUrl(pickString(song?.vs?.[1]), '062')
       || API.imageUrl(pickString(singers[0]?.mid), '001'),
     artists: artists.length ? artists : undefined,
@@ -416,7 +404,6 @@ function convertSearchTracks(tracks: any[]): Song[] {
 async function searchQqSongs(keyword: string): Promise<Song[]> {
   let primaryFinished = false
   let primaryError: unknown
-  let fallbackFinished = false
 
   try {
     const data = await API.musicu(keyword, 1, QQ_SEARCH_PAGE_SIZE)
@@ -431,20 +418,12 @@ async function searchQqSongs(keyword: string): Promise<Song[]> {
   let fallbackError: unknown
   try {
     const data = await API.legacySearch(keyword, 1, QQ_SEARCH_PAGE_SIZE)
-    fallbackFinished = true
-    const songs = convertSearchTracks(getLegacySearchTracks(data))
-    if (songs.length) return songs
+    return convertSearchTracks(getLegacySearchTracks(data))
   } catch (error) {
     fallbackError = error
   }
 
-  try {
-    return convertSearchTracks(await API.smartboxSearch(keyword))
-  } catch (error) {
-    fallbackError = error
-  }
-
-  if (primaryFinished || fallbackFinished) return []
+  if (primaryFinished) return []
 
   const primaryMessage = primaryError instanceof Error ? primaryError.message : String(primaryError)
   const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : String(fallbackError)
